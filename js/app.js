@@ -193,7 +193,8 @@ function menuUntukPeran() {
     { id: 'disposisi', ikon: 'assignment_turned_in', label: 'Disposisi Surat', badge: 'dispo' },
     { grup: 'Klasifikasi & Laporan' },
     { id: 'kode', ikon: 'folder_special', label: 'Kode Arsip' },
-    { id: 'laporan', ikon: 'analytics', label: 'Laporan & Rekap' }
+    { id: 'laporan', ikon: 'analytics', label: 'Laporan & Rekap' },
+    { id: 'asisten', ikon: 'auto_awesome', label: 'Asisten AI' }
   ];
   if (izin('pengguna') || izin('admin')) {
     m.push({ grup: 'Administrasi' });
@@ -252,7 +253,7 @@ function navigateTo(halaman, param, opsi) {
   wadah.innerHTML = skeletonHalaman();
   const peta = {
     dashboard: renderDashboard, surat: renderSurat, detail: renderDetail, form: renderForm, disposisi: renderDisposisi,
-    kode: renderKode, laporan: renderLaporan, pengguna: renderPengguna, pengaturan: renderPengaturan
+    kode: renderKode, laporan: renderLaporan, asisten: renderAsisten, pengguna: renderPengguna, pengaturan: renderPengaturan
   };
   const fn = peta[halaman] || renderDashboard;
   Promise.resolve(fn()).catch(e => {
@@ -1172,7 +1173,7 @@ async function renderPengaturan() {
   if (!rs.success) throw new Error(rs.message);
   const c = rs.data, log = rl.success ? rl.data : [];
   const fld = (id, label, val, ph, maks) => '<div><label class="field-label" for="' + id + '">' + label + '</label><input id="' + id + '" class="input" maxlength="' + maks + '" value="' + esc(val) + '" placeholder="' + esc(ph || '') + '"></div>';
-  $('#app-container').innerHTML = '<div class="max-w-3xl mx-auto flex flex-col gap-space-lg">' +
+  $('#app-container').innerHTML = '<div class="max-w-5xl mx-auto flex flex-col gap-space-lg">' +
     '<div><h1 class="text-headline-lg-mobile md:text-headline-lg text-text-primary">Pengaturan</h1><p class="text-body-md text-text-secondary mt-0.5">Identitas aplikasi dan kop lembar disposisi.</p></div>' +
     '<section class="card p-space-lg flex flex-col gap-4"><h2 class="text-headline-md text-text-primary">Identitas &amp; Kop Surat</h2>' +
     fld('s-app', 'Nama aplikasi', c.nama_aplikasi, '', 80) + fld('s-inst', 'Nama instansi (kop disposisi)', c.nama_instansi, 'PEMERINTAH KABUPATEN …', 120) +
@@ -1184,10 +1185,13 @@ async function renderPengaturan() {
     '<div><dt class="text-label-md text-text-secondary uppercase">Folder Google Drive</dt><dd class="break-all select-all">' + esc(c.folder_url) + '</dd></div>' +
     '<div><dt class="text-label-md text-text-secondary uppercase">Database (Spreadsheet)</dt><dd class="break-all select-all">' + esc(c.spreadsheet_url) + '</dd></div></dl>' +
     '<p class="hint">Salin tautan ke tab baru browser untuk membukanya. Berkas surat hanya dapat dibuka lewat aplikasi ini.</p></section>' +
+    '<section class="card p-space-lg" aria-labelledby="h-ai-set"><h2 id="h-ai-set" class="text-headline-md text-text-primary mb-1">Penyedia AI (Gemini &amp; Claude)</h2>' +
+    '<p class="text-body-sm text-text-secondary mb-3">Tempel kunci API, pilih model dari daftar, lalu tekan Uji. Penyedia paling atas dicoba lebih dulu; bila gagal, otomatis pindah ke berikutnya. Kunci hanya disimpan di server (Script Properties), tidak di Spreadsheet.</p><div id="panelAi"></div></section>' +
     '<section class="card overflow-hidden"><div class="p-space-lg pb-2"><h2 class="text-headline-md text-text-primary">Log Aktivitas Terbaru</h2><p class="text-body-sm text-text-secondary">100 aktivitas terakhir</p></div>' +
     '<div class="overflow-x-auto max-h-96 overflow-y-auto"><table class="tbl"><thead><tr><th>Waktu</th><th>Pengguna</th><th>Aksi</th><th>Surat</th><th>Keterangan</th></tr></thead><tbody>' +
     (log.length ? log.map(x => '<tr><td class="whitespace-nowrap num">' + fmtWaktu(x.waktu) + '</td><td class="break-all">' + esc(x.pengguna) + '</td><td><span class="kode-badge">' + esc(x.aksi) + '</span></td><td class="num">' + esc(x.id_surat) + '</td><td>' + esc(x.keterangan) + '</td></tr>').join('') : '<tr><td colspan="5" class="text-center text-text-muted">Belum ada aktivitas.</td></tr>') +
     '</tbody></table></div></section></div>';
+  pasangPanelAi();
 }
 async function simpanPengaturan(btn) {
   setBusy(btn, true);
@@ -1214,3 +1218,125 @@ document.addEventListener('DOMContentLoaded', async () => {
     else { simpanToken(null); selesai(); tampilLogin(); }
   } catch (e) { selesai(); tampilLogin(); }
 });
+
+
+// ════════════════════════════════════════════════════════
+// BAGIAN 20 — ASISTEN AI (Gemini & Claude) + PENGATURAN PENYEDIA AI
+// ════════════════════════════════════════════════════════
+const AI_MODE = {
+  kode:      { label: 'Saran kode arsip', ikon: 'folder_special', judul: 'Uraikan perihal atau isi surat', ph: 'Contoh: Usulan kenaikan pangkat pegawai negeri sipil golongan III/c periode April', info: 'AI memilih maksimal 3 kode klasifikasi dari daftar kode yang tersimpan di aplikasi ini.' },
+  ringkas:   { label: 'Ringkas surat', ikon: 'summarize', judul: 'Tempel isi surat', ph: 'Tempel teks surat di sini…', info: 'Ringkasan singkat dan poin penting: asal, tindak lanjut, batas waktu.' },
+  disposisi: { label: 'Draf disposisi', ikon: 'assignment_turned_in', judul: 'Tempel isi atau perihal surat', ph: 'Tempel isi atau perihal surat di sini…', info: 'Tiga alternatif kalimat instruksi disposisi yang bisa disesuaikan Pimpinan.' },
+  tanya:     { label: 'Tanya bebas', ikon: 'forum', judul: 'Pertanyaan Anda', ph: 'Contoh: Apa beda arsip aktif dan arsip inaktif?', info: 'Seputar kearsipan, tata naskah dinas, dan penggunaan aplikasi.' }
+};
+async function renderAsisten() {
+  await pastikanData();
+  const r = await callAuth('apiAiStatus'); if (!r.success) throw new Error(r.message);
+  const st = AppState.aiStatus = r.data;
+  if (!AppState.aiMode) AppState.aiMode = 'kode';
+  let isi;
+  if (!st.tersedia.length) {
+    isi = '<div class="card p-space-lg text-center">' + ic('smart_toy', '!text-[40px] text-text-muted') +
+      '<h2 class="text-headline-md text-text-primary mt-2">Belum ada penyedia AI yang aktif</h2><p class="text-body-md text-text-secondary mt-1">' +
+      (izin('admin') ? 'Isi kunci API Gemini atau Claude di menu Pengaturan → Penyedia AI.' : 'Minta Admin mengisi kunci API Gemini atau Claude di menu Pengaturan.') + '</p>' +
+      (izin('admin') ? '<button class="btn btn-primary mt-4" data-act="ai-ke-pengaturan">' + ic('settings') + ' Buka Pengaturan</button>' : '') + '</div>';
+  } else {
+    isi = '<div class="grid lg:grid-cols-5 gap-space-lg">' +
+      '<section class="lg:col-span-2 card p-space-lg flex flex-col gap-4" aria-label="Masukan">' +
+      '<div role="tablist" aria-label="Jenis bantuan" class="grid grid-cols-2 gap-2">' + Object.keys(AI_MODE).map(k =>
+        '<button type="button" role="tab" id="ai-tab-' + k + '" class="btn btn-sm" data-act="ai-mode" data-mode="' + k + '">' + ic(AI_MODE[k].ikon, '!text-[18px]') + ' ' + AI_MODE[k].label + '</button>').join('') + '</div>' +
+      '<p id="ai-info" class="text-body-sm text-text-secondary"></p>' +
+      '<div><label class="field-label" for="ai-penyedia">Penyedia AI</label><select id="ai-penyedia" class="select"><option value="">Otomatis (urutan prioritas, pindah bila gagal)</option>' +
+      st.tersedia.map(p => '<option value="' + esc(p.id) + '"' + (AppState.aiPenyedia === p.id ? ' selected' : '') + '>' + esc(p.penyedia) + ' · ' + esc(p.model) + '</option>').join('') + '</select></div>' +
+      '<div><label class="field-label" for="ai-teks" id="ai-lbl"></label><textarea id="ai-teks" class="textarea" style="min-height:180px" maxlength="' + st.maksTeks + '"></textarea>' +
+      '<div class="flex justify-between hint"><span id="ai-hitung">0 / ' + st.maksTeks + '</span><span>Sisa hari ini: <b id="ai-sisa">' + st.sisa + '</b> / ' + st.batas + '</span></div></div>' +
+      '<p class="hint flex items-start gap-1">' + ic('shield', '!text-[16px]') + 'Teks dikirim ke penyedia AI (Google atau Anthropic). Jangan memasukkan data pribadi atau rahasia. Hasil AI hanyalah saran, periksa kembali sebelum dipakai.</p>' +
+      '<button type="button" class="btn btn-primary" data-act="ai-jalan">' + ic('auto_awesome') + ' Jalankan</button></section>' +
+      '<section class="lg:col-span-3 card p-space-lg" aria-labelledby="h-ai-hasil" aria-live="polite"><h2 id="h-ai-hasil" class="text-headline-md text-text-primary mb-3">Hasil</h2>' +
+      '<div id="ai-hasil"><p class="text-body-md text-text-muted">Pilih jenis bantuan, isi teks, lalu tekan <b>Jalankan</b>.</p></div></section></div>';
+  }
+  $('#app-container').innerHTML = '<div class="flex flex-col gap-space-lg"><div><h1 class="text-headline-lg-mobile md:text-headline-lg text-text-primary">Asisten AI</h1>' +
+    '<p class="text-body-md text-text-secondary mt-0.5">Bantuan kearsipan dengan Gemini dan Claude: saran kode, ringkasan, dan draf disposisi.</p></div>' + isi + '</div>';
+  if (st.tersedia.length) aiTerapkanMode();
+}
+function aiTerapkanMode() {
+  const m = AI_MODE[AppState.aiMode]; if (!m) return;
+  Object.keys(AI_MODE).forEach(k => {
+    const t = $('#ai-tab-' + k); if (!t) return; const a = k === AppState.aiMode;
+    t.className = 'btn btn-sm ' + (a ? 'btn-primary' : 'btn-ghost'); t.setAttribute('aria-selected', String(a));
+  });
+  $('#ai-info').textContent = m.info; $('#ai-lbl').textContent = m.judul; $('#ai-teks').placeholder = m.ph;
+}
+document.addEventListener('input', e => {
+  if (e.target.id === 'ai-teks') { const h = $('#ai-hitung'); if (h) h.textContent = e.target.value.length + ' / ' + e.target.maxLength; }
+  if (e.target.id === 'ai-penyedia') AppState.aiPenyedia = e.target.value;
+});
+document.addEventListener('change', e => { if (e.target.id === 'ai-penyedia') AppState.aiPenyedia = e.target.value; });
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-act^="ai-"]'); if (!el) return;
+  const a = el.dataset.act;
+  if (a === 'ai-mode') { AppState.aiMode = el.dataset.mode; aiTerapkanMode(); }
+  else if (a === 'ai-jalan') aiJalankanUI(el);
+  else if (a === 'ai-salin') aiSalin(el.dataset.teks || '');
+  else if (a === 'ai-salin-hasil') aiSalin((AppState.aiHasil || {}).teks || '');
+  else if (a === 'ai-ke-pengaturan') navigateTo('pengaturan');
+});
+const aiFormat = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+async function aiSalin(teks) {
+  try { await navigator.clipboard.writeText(teks); toast('Tersalin.', 'ok'); }
+  catch (e) {
+    const ta = document.createElement('textarea'); ta.value = teks; ta.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); toast('Tersalin.', 'ok'); } catch (x) { toast('Salin manual: blok teksnya lalu tekan Ctrl/Cmd + C.', 'warn'); }
+    ta.remove();
+  }
+}
+function aiHasilHtml(d) {
+  const meta = '<p class="text-body-sm text-text-muted mb-3">Dijawab oleh <b>' + esc(d.penyedia) + '</b> · ' + esc(d.model) + ' · ' + (d.ms / 1000).toFixed(1) + ' dtk</p>';
+  const catatan = '<p class="hint mt-4 flex items-start gap-1">' + ic('info', '!text-[16px]') + 'Hasil AI adalah saran. Periksa kembali sebelum dipakai.</p>';
+  if (d.mode === 'kode') {
+    return meta + '<ol class="flex flex-col gap-3">' + d.saran.map((s, i) =>
+      '<li class="rounded-lg border border-border-subtle p-3"><div class="flex flex-wrap items-center justify-between gap-2"><div class="flex items-center gap-2"><span class="text-label-md text-text-muted">#' + (i + 1) + '</span><span class="kode-badge">' + esc(s.kode) + '</span></div>' +
+      '<button class="btn btn-ghost btn-sm" data-act="ai-salin" data-teks="' + esc(s.kode) + '">' + ic('content_copy', '!text-[16px]') + ' Salin kode</button></div>' +
+      '<div class="text-label-lg text-text-primary mt-1">' + esc(s.uraian) + '</div><p class="text-body-md text-text-secondary mt-1">' + esc(s.alasan) + '</p></li>').join('') + '</ol>' + catatan;
+  }
+  return meta + '<div class="whitespace-pre-wrap break-words text-body-lg text-text-primary">' + aiFormat(d.teks) + '</div>' +
+    '<div class="mt-3"><button class="btn btn-ghost btn-sm" data-act="ai-salin-hasil">' + ic('content_copy', '!text-[16px]') + ' Salin hasil</button></div>' + catatan;
+}
+async function aiJalankanUI(btn) {
+  const teks = $('#ai-teks').value.trim(), hasil = $('#ai-hasil');
+  if (teks.length < 5) { toast('Tulis atau tempel teks minimal 5 karakter.', 'warn'); $('#ai-teks').focus(); return; }
+  setBusy(btn, true, 'AI sedang bekerja…');
+  hasil.innerHTML = '<div class="flex flex-col gap-2"><div class="skel h-5 w-2/3"></div><div class="skel h-5 w-full"></div><div class="skel h-5 w-5/6"></div></div>';
+  try {
+    const r = await callAuth('apiAiAsisten', { mode: AppState.aiMode, teks: teks, penyedia: $('#ai-penyedia').value });
+    setBusy(btn, false);
+    if (!r.success) { hasil.innerHTML = '<p class="text-status-danger-text" role="alert">' + esc(r.message) + '</p>'; return; }
+    AppState.aiHasil = r.data;
+    const s = $('#ai-sisa'); if (s) s.textContent = r.data.sisa;
+    hasil.innerHTML = aiHasilHtml(r.data);
+  } catch (e) { setBusy(btn, false); hasil.innerHTML = '<p class="text-status-danger-text" role="alert">' + esc(errMsg(e)) + '</p>'; }
+}
+
+/** Panel "Penyedia AI" di halaman Pengaturan (komponen js/ai-setup.js, khusus Admin). */
+function pasangPanelAi() {
+  const el = $('#panelAi'); if (!el) return;
+  if (!window.AiSetup) { el.innerHTML = '<p class="text-status-danger-text">Komponen AI belum termuat (js/ai-setup.js).</p>'; return; }
+  const peta = { list: 'apiAiList', katalog: 'apiAiKatalog', model: 'apiAiModel', simpan: 'apiAiSimpan', kunci: 'apiAiKunci', hapus: 'apiAiHapus', uji: 'apiAiUji' };
+  AiSetup.pasang(el, {
+    api: async (aksi, data) => {
+      const fn = peta[String(aksi).replace(/^ai\./, '')];
+      if (!fn) return { success: false, data: null, message: 'Aksi tidak dikenal.' };
+      try { return await callAuth(fn, data || {}); } catch (e) { return { success: false, data: null, message: errMsg(e) }; }
+    },
+    toast: (pesan, jenis) => toast(pesan, jenis === 'bad' || jenis === 'err' ? 'bad' : jenis === 'warn' ? 'warn' : 'ok'),
+    konfirmasi: (html, op) => konfirmasi('Konfirmasi', html, (op && op.ok) || 'Lanjutkan', !!(op && op.bahaya)),
+    panel: o => {
+      const m = bukaModal({ judul: o.judul, isi: o.isi, ukuran: 'md',
+        footer: o.kaki ? '<div class="ais" style="display:flex;flex-wrap:wrap;gap:8px;width:100%;align-items:center">' + o.kaki + '</div>' : '' });
+      return { el: m, tutup: () => tutupModal(m) };
+    },
+    ikon: n => ({ naik: ic('arrow_upward'), turun: ic('arrow_downward'), uji: ic('network_check'), ubah: ic('edit'), hapus: ic('delete'),
+      tambah: ic('add'), muat: ic('refresh'), tautan: ic('open_in_new'), info: ic('info') })[n],
+    saatBerubah: () => { AppState.aiStatus = null; AppState.aiPenyedia = ''; }
+  });
+}

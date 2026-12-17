@@ -253,3 +253,16 @@ html.dark .link { color: rgb(var(--c-primary)); }
 
 /* ── Cetak rapi bila diperlukan ── */
 @media print { #sidebar, #topbar, .no-print { display: none !important; } main { padding: 0 !important; margin: 0 !important; } }
+
+/* ── Penyedia AI (js/ai-setup.js): memakai token warna e-Arsip, termasuk mode gelap ── */
+:root {
+  --card: rgb(var(--c-surface-card)); --subtle: rgb(var(--c-surface-container-low)); --ink: rgb(var(--c-text-primary)); --ink-2: rgb(var(--c-text-secondary));
+  --line: rgb(var(--c-border-subtle)); --yellow: rgb(var(--c-primary-container)); --yellow-soft: rgb(var(--c-primary-container) / .18);
+  --ok: rgb(var(--c-status-success-text)); --ok-ink: rgb(var(--c-status-success-text)); --ok-soft: rgb(var(--c-status-success-bg));
+  --bad-ink: rgb(var(--c-status-danger-text)); --bad-soft: rgb(var(--c-status-danger-bg)); --warn-ink: rgb(var(--c-status-warning-text)); --warn-soft: rgb(var(--c-status-warning-bg));
+  --blue-ink: rgb(var(--c-status-info-text)); --blue-soft: rgb(var(--c-status-info-bg)); --r-card: 12px; --sh1: 0 1px 3px 0 rgba(15,23,42,.05); --track: rgb(var(--c-outline-variant));
+}
+.ais .ais-btn, .ais .ais-select, .ais .ais-input { background: rgb(var(--c-surface-card)); }
+.ais .ais-btn.gelap, .ais .ais-chip.gelap { background: rgb(var(--c-primary-container)); border-color: rgb(var(--c-primary-container)); color: #fff; }
+.ais .ais-btn.bahaya { background: var(--ais-bad-soft); }
+.ais .ais-btn { border-radius: 8px; } .ais .ais-select, .ais .ais-input { border-radius: 8px; }
