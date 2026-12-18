@@ -266,3 +266,7 @@ html.dark .link { color: rgb(var(--c-primary)); }
 .ais .ais-btn.gelap, .ais .ais-chip.gelap { background: rgb(var(--c-primary-container)); border-color: rgb(var(--c-primary-container)); color: #fff; }
 .ais .ais-btn.bahaya { background: var(--ais-bad-soft); }
 .ais .ais-btn { border-radius: 8px; } .ais .ais-select, .ais .ais-input { border-radius: 8px; }
+
+/* ── Tombol status tindak lanjut (Pimpinan) ── */
+.btn-ok  { background: rgb(var(--c-status-success-bg)); color: rgb(var(--c-status-success-text)); border-color: rgb(var(--c-status-success-text) / .5); }
+.btn-bad { background: rgb(var(--c-status-danger-bg)); color: rgb(var(--c-status-danger-text)); border-color: rgb(var(--c-status-danger-text) / .5); }

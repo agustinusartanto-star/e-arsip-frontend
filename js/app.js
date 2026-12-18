@@ -341,13 +341,14 @@ function daftarSuratHtml(daftar, opsi) {
       '<td class="max-w-[320px]"><div class="clamp2">' + esc(s.perihal) + '</div>' +
       (s.jml_lampiran ? '<div class="text-body-sm text-text-muted mt-1 flex items-center gap-1">' + ic('attach_file', '!text-[14px]') + s.jml_lampiran + ' lampiran</div>' : '') + '</td>' +
       '<td><span class="kode-badge" title="' + esc(namaKode(s.kode_arsip)) + '">' + esc(s.kode_arsip) + '</span></td>' +
-      '<td>' + chipStatus(s) + '</td><td>' + aksi(s) + '</td></tr>').join('') + '</tbody></table></div>';
+      '<td>' + chipStatus(s) + (opsi.aksi ? tindakKontrol(s) : '') + '</td><td>' + aksi(s) + '</td></tr>').join('') + '</tbody></table></div>';
   const kartu = '<div class="md:hidden divide-y divide-border-subtle">' + daftar.map(s =>
     '<div class="p-4 flex flex-col gap-2"><div class="flex items-start justify-between gap-2"><div>' +
     '<button class="link num" data-act="detail" data-id="' + esc(s.id_surat) + '">' + esc(s.id_surat) + '</button>' +
     '<div class="font-semibold text-text-primary mt-0.5">' + esc(s.nomor_surat) + '</div></div>' + chipStatus(s) + '</div>' +
     '<div class="text-body-md text-text-primary">' + esc(s.perihal) + '</div>' +
     '<div class="text-body-sm text-text-secondary">' + esc(s.pengirim_tujuan) + ' · ' + fmtTgl(s.tanggal_surat) + '</div>' +
+    (opsi.aksi ? tindakKontrol(s) : '') +
     '<div class="flex items-center justify-between"><span class="kode-badge">' + esc(s.kode_arsip) + '</span>' + aksi(s) + '</div></div>').join('') + '</div>';
   return tabel + kartu;
 }
@@ -705,7 +706,7 @@ async function renderDetail() {
     baris(s.jenis_surat === 'Masuk' ? 'Pengirim' : 'Tujuan', esc(s.pengirim_tujuan)) +
     baris('Kode arsip', '<span class="kode-badge">' + esc(s.kode_arsip) + '</span> <span class="text-text-secondary">' + esc(namaKode(s.kode_arsip)) + '</span>') +
     baris('Dicatat', esc(namaPengguna(s.dicatat_oleh)) + ' · ' + fmtWaktu(s.tanggal_dicatat)) +
-    (s.diubah_oleh ? baris('Terakhir diubah', esc(namaPengguna(s.diubah_oleh)) + ' · ' + fmtWaktu(s.diubah_pada)) : '') + '</dl></section>' +
+    (s.diubah_oleh ? baris('Terakhir diubah', esc(namaPengguna(s.diubah_oleh)) + ' · ' + fmtWaktu(s.diubah_pada)) : '') + '</dl></section>' + tindakKartu(s) +
     '<section class="card p-space-lg" aria-labelledby="h-lamp"><h2 id="h-lamp" class="text-headline-md text-text-primary mb-1">Lampiran <span class="text-text-muted text-body-md">(' + lamp.length + ')</span></h2>' + lampHtml + '</section></div>' +
     '<section class="lg:col-span-2 card p-space-lg self-start" aria-labelledby="h-dsp"><h2 id="h-dsp" class="text-headline-md text-text-primary mb-3">Disposisi</h2>' + dispHtml + '</section></div></div>';
 }
@@ -1340,3 +1341,39 @@ function pasangPanelAi() {
     saatBerubah: () => { AppState.aiStatus = null; AppState.aiPenyedia = ''; }
   });
 }
+
+
+// ════════════════════════════════════════════════════════
+// BAGIAN 21 — TINDAK LANJUT SURAT MASUK (khusus Pimpinan)
+// ════════════════════════════════════════════════════════
+const tindakSudah = s => (s.status_tindak_lanjut || 'Belum') === 'Sudah';
+/** Dua tombol: "Telah ditindaklanjuti" / "Belum ditindaklanjuti". Hanya tampil untuk Pimpinan pada surat masuk. */
+function tindakKontrol(s) {
+  if (!izin('disposisi') || s.jenis_surat !== 'Masuk') return '';
+  const sudah = tindakSudah(s);
+  const tb = (nilai, label, ikon, aktif, kelas) => '<button type="button" class="btn btn-sm ' + (aktif ? kelas : 'btn-ghost') + '" data-act="tindak" data-id="' + esc(s.id_surat) +
+    '" data-nilai="' + nilai + '" aria-pressed="' + aktif + '">' + ic(ikon, '!text-[16px]') + ' ' + label + '</button>';
+  return '<div class="flex flex-wrap gap-2 mt-2" role="group" aria-label="Status tindak lanjut surat ' + esc(s.nomor_surat) + '">' +
+    tb('Sudah', 'Telah ditindaklanjuti', 'task_alt', sudah, 'btn-ok') + tb('Belum', 'Belum ditindaklanjuti', 'pending', !sudah, 'btn-bad') + '</div>';
+}
+function tindakKartu(s) {
+  if (!izin('disposisi') || s.jenis_surat !== 'Masuk') return '';
+  return '<section class="card p-space-lg" aria-labelledby="h-tl"><h2 id="h-tl" class="text-headline-md text-text-primary">Tindak Lanjut</h2>' +
+    '<p class="text-body-sm text-text-secondary mt-1">Tandai apakah surat ini sudah ditindaklanjuti.</p>' + tindakKontrol(s) +
+    '<p class="hint mt-3">' + (s.tindak_lanjut_pada ? 'Terakhir ditandai oleh ' + esc(namaPengguna(s.tindak_lanjut_oleh)) + ' · ' + fmtWaktu(s.tindak_lanjut_pada) : 'Belum pernah ditandai.') + '</p></section>';
+}
+document.addEventListener('click', async e => {
+  const el = e.target.closest('[data-act="tindak"]'); if (!el) return;
+  const id = el.dataset.id, nilai = el.dataset.nilai, s = AppState.data.surat.find(x => x.id_surat === id);
+  if (s && (s.status_tindak_lanjut || 'Belum') === nilai) return;            // sudah berstatus itu
+  const grup = el.parentElement, tombol = $$('button', grup);
+  tombol.forEach(b => { b.disabled = true; });
+  try {
+    const r = await callAuth('apiSetTindakLanjut', id, nilai);
+    if (!r.success) { toast(r.message, 'bad'); tombol.forEach(b => { b.disabled = false; }); return; }
+    if (s) Object.assign(s, { status_tindak_lanjut: r.data.status_tindak_lanjut, tindak_lanjut_oleh: r.data.tindak_lanjut_oleh, tindak_lanjut_pada: r.data.tindak_lanjut_pada });
+    toast(r.message, 'ok');
+    if (AppState.page === 'surat') renderHasilSurat();
+    else if (s) { const kartu = grup.closest('section'); if (kartu) kartu.outerHTML = tindakKartu(s); }
+  } catch (x) { toast(errMsg(x), 'bad'); tombol.forEach(b => { b.disabled = false; }); }
+});
